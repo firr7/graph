@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Graph View — Interrogazione Italiano (Verismo e Decadentismo)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #161618;
+      color: #dcddde;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    /* Custom scrollbar per il pannello laterale */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1e1e20;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3a3a3e;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #525258;
+    }
+    .glass-panel {
+      background: rgba(30, 30, 33, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+  </style>
+</head>
+<body class="relative w-full h-full">
+
+  <!-- Canvas per il Grafo -->
+  <canvas id="graphCanvas"></canvas>
+
+  <!-- Barra Superiore: Ricerca, Controlli e Modalità Esame Orale -->
+  <div class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    
+    <!-- Sinistra: Titolo + Ricerca -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div class="glass-panel px-3 py-2 rounded-xl flex items-center gap-2 shadow-lg">
+        <span class="w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse"></span>
+        <span class="text-xs sm:text-sm font-semibold tracking-tight text-gray-100 hidden sm:inline">Graph View • Italiano</span>
+        <div class="relative">
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Cerca nodo (es. Alessi, Vocali...)"
+            class="bg-[#141416] text-gray-200 text-xs sm:text-sm rounded-lg pl-3 pr-7 py-1.5 border border-white/10 focus:outline-none focus:border-purple-400 w-44 sm:w-60 transition"
+          />
+          <button id="clearSearch" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Destra: Pulsanti Azione -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button
+        id="tourToggleBtn"
+        class="glass-panel hover:bg-purple-600/30 border-purple-500/40 text-purple-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl shadow-lg flex items-center gap-1.5 transition cursor-pointer"
+        title="Segui l'ordine del discorso orale passo dopo passo"
+      >
+        <span>🎙️</span>
+        <span>Percorso Orale</span>
+      </button>
+
+      <button
+        id="resetViewBtn"
+        class="glass-panel hover:bg-white/10 text-gray-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl shadow-lg transition cursor-pointer"
+        title="Centra il grafo e ripristina lo zoom panoramico"
+      >
+        Centra Grafo / Reset Zoom
+      </button>
+
+      <button
+        id="downloadBtn"
+        class="glass-panel hover:bg-white/10 text-gray-300 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl shadow-lg transition cursor-pointer hidden md:flex items-center gap-1"
+        title="Scarica il file index.html per GitHub"
+      >
+        <span>⬇</span>
+        <span>index.html</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Barra Guidata "Percorso Esame Orale" (visibile solo quando attiva) -->
+  <div id="tourBar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-xl glass-panel rounded-2xl p-3.5 shadow-2xl border border-purple-500/40">
+    <div class="flex items-center justify-between gap-2 mb-1.5">
+      <span id="tourStepBadge" class="text-xs font-semibold uppercase tracking-wider text-purple-300 bg-purple-500/20 px-2.5 py-0.5 rounded-full">
+        Tappa 1 / 20
+      </span>
+      <button id="closeTourBtn" class="text-xs text-gray-400 hover:text-white px-2 py-0.5 rounded-lg">Chiudi percorso ✕</button>
+    </div>
+    <p id="tourBridgeText" class="text-xs sm:text-sm text-gray-200 leading-relaxed mb-3"></p>
+    <div class="flex items-center justify-between gap-2">
+      <button id="prevStepBtn" class="bg-white/5 hover:bg-white/15 text-gray-200 text-xs font-medium px-3.5 py-2 rounded-xl transition cursor-pointer">
+        ← Precedente
+      </button>
+      <span id="tourNodeTitle" class="text-xs font-semibold text-white truncate max-w-[180px] sm:max-w-xs"></span>
+      <button id="nextStepBtn" class="bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow transition cursor-pointer">
+        Successivo →
+      </button>
+    </div>
+  </div>
+
+  <!-- Legenda Cluster (in basso a sinistra su desktop) -->
+  <div id="legendBox" class="fixed bottom-3 left-3 z-10 glass-panel rounded-xl p-2.5 text-[11px] text-gray-300 hidden sm:block shadow-lg">
+    <div class="font-semibold text-gray-400 uppercase tracking-wider text-[10px] mb-1.5">Aree Tematiche</div>
+    <div id="legendItems" class="grid grid-cols-2 gap-x-4 gap-y-1"></div>
+  </div>
+
+  <!-- Pannello Laterale Dettagli Nodo -->
+  <aside
+    id="detailPanel"
+    class="fixed top-16 right-3 bottom-3 w-[90%] sm:w-80 z-20 glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-transform duration-300 translate-x-[110%]"
+  >
+    <!-- Header pannello -->
+    <div class="p-4 border-b border-white/10 flex items-start justify-between gap-2">
+      <div>
+        <span id="panelClusterBadge" class="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full mb-1.5"></span>
+        <h2 id="panelTitle" class="text-lg font-bold text-white leading-snug"></h2>
+      </div>
+      <button id="closePanelBtn" class="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-lg p-1.5 text-xs transition cursor-pointer">
+        ✕
+      </button>
+    </div>
+
+    <!-- Contenuto scrollabile -->
+    <div class="p-4 overflow-y-auto flex-1 space-y-4 text-sm leading-relaxed text-gray-200">
+      <div>
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">Appunti Chiave</h3>
+        <div id="panelSummary" class="space-y-2 text-gray-200 text-xs sm:text-sm"></div>
+      </div>
+
+      <div id="panelBridgeBox" class="bg-purple-500/10 border border-purple-500/25 rounded-xl p-3">
+        <h3 class="text-[11px] font-semibold uppercase tracking-wider text-purple-300 mb-1">🎙️ Frase Ponte per l'Orale</h3>
+        <p id="panelBridge" class="text-xs text-purple-100 italic leading-relaxed"></p>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Nodi Collegati (clicca per navigare)</h3>
+        <div id="panelConnections" class="flex flex-wrap gap-1.5"></div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    // =========================================================================
+    // 1. DEFINIZIONE DATI: AREE TEMATICHE, NODI (20) E COLLEGAMENTI
+    // =========================================================================
+    const CLUSTERS = {
+      verga: { label: "1. Positivismo & Verga", color: "#fb923c" },
+      decadentismo: { label: "2. Decadentismo & Filosofi", color: "#60a5fa" },
+      simbolismo: { label: "3. Simbolismo Francese", color: "#c084fc" },
+      pascoli: { label: "4. Pascoli & Stile", color: "#34d399" },
+      dannunzio: { label: "5. Gabriele D'Annunzio", color: "#f87171" }
+    };
+
+    const NODES_DATA = [
+      {
+        id: "positivismo",
+        title: "Positivismo & Realtà",
+        cluster: "verga",
+        radius: 13,
+        summary: [
+          "• <strong>Visione della realtà:</strong> oggettiva, materiale e regolata da leggi scientifiche di causa-effetto.",
+          "• <strong>Metodo:</strong> osservazione razionale dei fatti (documento umano) senza idealizzazioni.",
+          "• <strong>Confronto:</strong> nel Positivismo la parola descrive oggettivamente; nel Decadentismo e Simbolismo evoca il mistero."
+        ],
+        bridge: "Nel Positivismo e nel Verismo la realtà è oggettiva e spiegabile con la scienza: l'esponente principale in Italia è Giovanni Verga."
+      },
+      {
+        id: "verga",
+        title: "Giovanni Verga (Verismo)",
+        cluster: "verga",
+        radius: 15,
+        summary: [
+          "• <strong>Impersonalità ed eclissi dell'autore:</strong> lo scrittore non giudica né commenta; l'opera sembra 'fatta da sé'.",
+          "• <strong>Regressione narrativa:</strong> l'autore assume il punto di vista, la mentalità e il linguaggio popolare dei personaggi.",
+          "• <strong>Pessimismo materialistico:</strong> la società è regolata dalla lotta per la vita e dall'interesse economico."
+        ],
+        bridge: "Verga applica il metodo dell'impersonalità e il suo pessimismo deterministico nel capolavoro 'I Malavoglia'."
+      },
+      {
+        id: "malavoglia",
+        title: "I Malavoglia",
+        cluster: "verga",
+        radius: 14,
+        summary: [
+          "• <strong>Coordinate:</strong> villaggio di Aci Trezza, Casa del Nespolo (radici e unità) e barca Provvidenza (lavoro).",
+          "• <strong>Prefazione (Fiumana del progresso):</strong> il progresso travolge i più deboli, i cosiddetti 'vinti'.",
+          "• <strong>Trama:</strong> Padron 'Ntoni compra lupini a credito; la Provvidenza naufraga (muoiono Bastianazzo e Menico della Locca) innescando debiti e disgrazie."
+        ],
+        bridge: "Dal naufragio dei Malavoglia emerge il messaggio centrale del romanzo, riassunto nell'ideale dell'ostrica."
+      },
+      {
+        id: "ostrica",
+        title: "Ideale dell'Ostrica",
+        cluster: "verga",
+        radius: 11,
+        summary: [
+          "• <strong>Significato:</strong> per sopravvivere, i più umili devono restare attaccati alla famiglia e alle tradizioni come un'ostrica allo scoglio.",
+          "• <strong>Metafora delle dita della mano:</strong> Padron 'Ntoni insegna che tutti i membri della famiglia devono collaborare pur avendo ruoli diversi.",
+          "• <strong>Conseguenza:</strong> chi si stacca dallo scoglio per migliorare la propria condizione viene divorato dal mondo."
+        ],
+        bridge: "A incarnare perfettamente l'ideale dell'ostrica nel finale del romanzo è il nipote più piccolo, Alessi."
+      },
+      {
+        id: "alessi",
+        title: "Alessi (Riscatto Casa)",
+        cluster: "verga",
+        radius: 12,
+        summary: [
+          "• <strong>Chi è:</strong> il nipote più piccolo di Padron 'Ntoni, erede morale dei valori tradizionali.",
+          "• <strong>Come riscatta la Casa del Nespolo:</strong> resta ad Aci Trezza, lavora duramente come pescatore e, con l'aiuto di Mena e della moglie Nunziata, ricompra la casa dallo zio Crocifisso.",
+          "• <strong>Pessimismo:</strong> non è un vero lieto fine, perché la famiglia originaria è ormai distrutta."
+        ],
+        bridge: "Al percorso di sacrificio e fedeltà di Alessi si oppone la parabola tragica del fratello maggiore 'Ntoni."
+      },
+      {
+        id: "ntoni",
+        title: "'Ntoni e il Carcere",
+        cluster: "verga",
+        radius: 12,
+        summary: [
+          "• <strong>Vaga bramosia dell'ignoto:</strong> tornato dal servizio militare a Napoli, rifiuta la vita di fatica e miseria di Aci Trezza.",
+          "• <strong>Perché finisce in carcere:</strong> entra nel contrabbando e, durante una retata notturna, accoltella la guardia doganale don Michele (condannato a 5 anni).",
+          "• <strong>Il finale:</strong> uscito di prigione, capisce di essersi estraniato per sempre da quel mondo e riparte."
+        ],
+        bridge: "Le vicende dei Malavoglia sono dominate dal simbolo naturale del mare e della marea."
+      },
+      {
+        id: "marea",
+        title: "Simbolo della Marea",
+        cluster: "verga",
+        radius: 10,
+        summary: [
+          "• <strong>In Verga (Fiumana / Tempesta):</strong> rappresenta la forza inarrestabile della storia e della lotta per la vita che travolge i vinti.",
+          "• <strong>In Pascoli (L'Assiuolo):</strong> lo 'sciabordare' delle onde diventa un'eco ciclica del dolore, del ricordo e del mistero della morte.",
+          "• <strong>Valore trasversale:</strong> mostra il passaggio dalla natura ostile verista alla natura simbolica decadente."
+        ],
+        bridge: "Nella seconda metà dell'Ottocento la fiducia nella scienza entra in crisi, lasciando spazio al Decadentismo."
+      },
+      {
+        id: "decadentismo",
+        title: "Il Decadentismo",
+        cluster: "decadentismo",
+        radius: 15,
+        summary: [
+          "• <strong>Crisi del Positivismo:</strong> scienza e ragione non bastano più; la vera essenza della realtà è mistero.",
+          "• <strong>Irrazionalismo:</strong> la realtà si coglie solo attraverso l'intuizione, il sogno, l'inconscio e i simboli.",
+          "• <strong>Arte per l'arte:</strong> l'arte non deve educare ma ricercare esclusivamente la bellezza pura."
+        ],
+        bridge: "Sul piano filosofico la svolta decadente è guidata dal pensiero di Nietzsche e Henri Bergson."
+      },
+      {
+        id: "nietzsche",
+        title: "Nietzsche (Superuomo)",
+        cluster: "decadentismo",
+        radius: 11,
+        summary: [
+          "• <strong>Critica alla ragione e alla morale:</strong> smaschera i valori tradizionali borghesi.",
+          "• <strong>Superuomo e Volontà di potenza:</strong> individuo libero che supera i limiti comuni e crea i propri valori.",
+          "• <strong>Apollineo vs Dionisiaco:</strong> ordine e razionalità contro istinto, ebbrezza e vitalità irrazionale."
+        ],
+        bridge: "Accanto a Nietzsche, Henri Bergson rivoluziona il modo di concepire la conoscenza e la dimensione del tempo."
+      },
+      {
+        id: "bergson",
+        title: "Bergson & Il Tempo",
+        cluster: "decadentismo",
+        radius: 12,
+        summary: [
+          "• <strong>Intelligenza vs Intuizione:</strong> l'intelligenza analizza l'esterno in modo meccanico; l'intuizione comprende la realtà dall'interno.",
+          "• <strong>Tempo scientifico:</strong> oggettivo, lineare e misurabile dall'orologio (secondi, minuti, ore).",
+          "• <strong>Tempo interiore (Durata):</strong> tempo soggettivo della coscienza, in cui passato e presente si fondono nella memoria."
+        ],
+        bridge: "Dal rifiuto della società borghese nascono le tre figure simbolo dell'immaginario decadente."
+      },
+      {
+        id: "figure_decadenti",
+        title: "Poeta Maledetto, Esteta, Superuomo",
+        cluster: "decadentismo",
+        radius: 12,
+        summary: [
+          "• <strong>Poeta maledetto:</strong> ribelle ed emarginato, vive in conflitto con la morale borghese (es. Baudelaire, Verlaine, Rimbaud).",
+          "• <strong>Esteta:</strong> sostituisce la morale con il culto della bellezza e trasforma la propria vita in un'opera d'arte.",
+          "• <strong>Superuomo:</strong> individuo eccezionale e attivo che afferma la propria superiorità sulla massa."
+        ],
+        bridge: "La figura dell'esteta trova la sua massima espressione nell'Estetismo europeo."
+      },
+      {
+        id: "estetismo",
+        title: "Estetismo & Huysmans",
+        cluster: "decadentismo",
+        radius: 12,
+        summary: [
+          "• <strong>Vita come opera d'arte:</strong> disprezzo per la volgarità borghese e ricerca di sensazioni rare e raffinate.",
+          "• <strong>Des Esseintes (Huysmans, 'Controcorrente'):</strong> esteta che si isola dalla società sostituendo la natura con l'artificio.",
+          "• <strong>Organo dei liquori:</strong> associa i sapori delle bevande agli strumenti musicali per creare esperienze sinestetiche."
+        ],
+        bridge: "In parallelo all'Estetismo si sviluppa in Francia il Simbolismo, che trasforma il ruolo della parola poetica."
+      },
+      {
+        id: "simbolismo",
+        title: "Simbolismo & Ruolo Parola",
+        cluster: "simbolismo",
+        radius: 15,
+        summary: [
+          "• <strong>Natura come tempio di simboli:</strong> gli oggetti nascondono significati segreti che solo il poeta intuisce.",
+          "• <strong>Nuovo ruolo della parola:</strong> non descrive né spiega oggettivamente, ma evoca emozioni tramite suono, ritmo e sfumature.",
+          "• <strong>Strumento chiave:</strong> la sinestesia, che fonde sensazioni di sensi diversi per rivelare l'armonia nascosta."
+        ],
+        bridge: "Il capostipite del Simbolismo è Charles Baudelaire con la raccolta 'I fiori del male'."
+      },
+      {
+        id: "baudelaire",
+        title: "Baudelaire (Fiori del Male)",
+        cluster: "simbolismo",
+        radius: 14,
+        summary: [
+          "• <strong>'I fiori del male' (ossimoro):</strong> il poeta estrae la bellezza pura (fiori) dal degrado e dall'angoscia moderna (male).",
+          "• <strong>'L'Albatro':</strong> uccello maestoso in volo ma goffo e deriso sulla nave = poeta emarginato nella società borghese.",
+          "• <strong>'Spleen' e 'Corrispondenze':</strong> angoscia esistenziale (cielo = coperchio) e natura come foresta di simboli."
+        ],
+        bridge: "La ricerca simbolista prosegue con la musicalità di Paul Verlaine e le sperimentazioni di Arthur Rimbaud."
+      },
+      {
+        id: "verlaine",
+        title: "Verlaine (Arte Poetica)",
+        cluster: "simbolismo",
+        radius: 11,
+        summary: [
+          "• <strong>Primato della musicalità:</strong> 'La musica sopra ogni cosa'; il suono delle parole agisce direttamente sull'inconscio.",
+          "• <strong>Sfumatura vs Colore netto:</strong> preferenza per ciò che è vago, allusivo e misterioso.",
+          "• <strong>Rifiuto della retorica:</strong> poesia leggera che suggerisce emozioni invece di descrivere."
+        ],
+        bridge: "Accanto a Verlaine, Arthur Rimbaud spinge al massimo il legame tra suono, colore e sensi nel sonetto 'Vocali'."
+      },
+      {
+        id: "rimbaud",
+        title: "Rimbaud ('Vocali')",
+        cluster: "simbolismo",
+        radius: 12,
+        summary: [
+          "• <strong>Il sonetto 'Vocali':</strong> associa a ogni vocale un colore e un'immagine precisa tramite la sinestesia.",
+          "• <strong>Le associazioni:</strong> A = Nero (mosche), E = Bianco (ghiacciai), I = Rosso (sangue), U = Verde (mari), O = Blu/Violetto (Tromba finale).",
+          "• <strong>Significato:</strong> dimostra il potere magico ed evocativo dei segni linguistici."
+        ],
+        bridge: "In Italia questa lezione simbolista e l'uso espressivo dei suoni vengono raccolti da Giovanni Pascoli."
+      },
+      {
+        id: "figure_retoriche",
+        title: "Onomatopee, Sinestesie, Analogie",
+        cluster: "pascoli",
+        radius: 13,
+        summary: [
+          "• <strong>Onomatopea:</strong> imitazione di suoni o versi reali (es. 'chiù', 'gre gre', 'bubbolio', 'Don... Don...').",
+          "• <strong>Fonosimbolismo:</strong> uso dei suoni di vocali e consonanti per evocare atmosfere emotive (es. ritmo cullante).",
+          "• <strong>Sinestesia:</strong> incrocio di sensi diversi (es. 'voce di tenebra azzurra' = udito + vista).",
+          "• <strong>Analogia:</strong> accostamento intuitivo tra immagini lontane senza passaggi logici (es. casolare = 'ala di un gabbiano')."
+        ],
+        bridge: "Questi strumenti stilistici sono il cuore della poesia di Giovanni Pascoli."
+      },
+      {
+        id: "pascoli",
+        title: "Giovanni Pascoli",
+        cluster: "pascoli",
+        radius: 15,
+        summary: [
+          "• <strong>Poetica del Fanciullino:</strong> dentro ogni uomo vive un fanciullo che si stupisce delle piccole cose e le coglie con l'intuizione.",
+          "• <strong>Il Nido familiare:</strong> rifugio protettivo contrapposto al mondo esterno minaccioso (segnato dall'omicidio del padre nel 1867).",
+          "• <strong>Testi chiave:</strong> 'X Agosto', 'L'Assiuolo', 'Temporale', 'Il Lampo', 'Il Tuono', 'Il Gelsomino Notturno' e 'La Mia Sera'."
+        ],
+        bridge: "Un esempio perfetto dello stile e della poetica pascoliana è il testo 'La Mia Sera'."
+      },
+      {
+        id: "la_mia_sera",
+        title: "'La Mia Sera' (Pascoli)",
+        cluster: "pascoli",
+        radius: 13,
+        summary: [
+          "• <strong>Allegoria della vita:</strong> il giorno tempestoso = giovinezza piena di lutti; la sera serena = maturità pacata.",
+          "• <strong>Nido e ricordo materno:</strong> le rondini ricevono cibo nel nido; il suono delle campane ('Don... Don...') diventa la ninna nanna della madre.",
+          "• <strong>Stile:</strong> ritmo cullante nei versi finali, onomatopee ('gre gre') e sinestesie ('voce di tenebra azzurra')."
+        ],
+        bridge: "Alla chiusura intimistica nel nido di Pascoli si oppone la risposta esuberante di Gabriele D'Annunzio."
+      },
+      {
+        id: "dannunzio",
+        title: "Gabriele D'Annunzio",
+        cluster: "dannunzio",
+        radius: 15,
+        summary: [
+          "• <strong>Estetismo ('Il Piacere'):</strong> fare della propria vita un'opera d'arte, ma l'esteta si rivela debole di fronte alla realtà.",
+          "• <strong>Superuomo ('Le Vergini delle Rocce'):</strong> rielaborazione di Nietzsche; l'individuo eccezionale che domina la massa.",
+          "• <strong>Panismo e Stile ('Le Laudi'):</strong> fusione totale dei sensi umani con la natura e ricerca della musicalità della parola."
+        ],
+        bridge: "Con D'Annunzio si chiude il percorso: dal metodo oggettivo di Verga fino al culto della bellezza e al Superuomo."
+      }
+    ];
+
+    const LINKS_DATA = [
+      // Blocco 1: Positivismo & Verga
+      { source: "positivismo", target: "verga" },
+      { source: "positivismo", target: "decadentismo" },
+      { source: "verga", target: "malavoglia" },
+      { source: "malavoglia", target: "ostrica" },
+      { source: "malavoglia", target: "alessi" },
+      { source: "malavoglia", target: "ntoni" },
+      { source: "malavoglia", target: "marea" },
+      { source: "ostrica", target: "alessi" },
+      { source: "ostrica", target: "ntoni" },
+
+      // Blocco 2: Decadentismo & Filosofi
+      { source: "decadentismo", target: "nietzsche" },
+      { source: "decadentismo", target: "bergson" },
+      { source: "decadentismo", target: "figure_decadenti" },
+      { source: "decadentismo", target: "estetismo" },
+      { source: "decadentismo", target: "simbolismo" },
+      { source: "figure_decadenti", target: "estetismo" },
+      { source: "figure_decadenti", target: "nietzsche" },
+
+      // Blocco 3: Simbolismo Francese
+      { source: "simbolismo", target: "baudelaire" },
+      { source: "simbolismo", target: "verlaine" },
+      { source: "simbolismo", target: "rimbaud" },
+      { source: "simbolismo", target: "figure_retoriche" },
+      { source: "baudelaire", target: "figure_decadenti" },
+      { source: "verlaine", target: "rimbaud" },
+
+      // Blocco 4: Pascoli & Figure Retoriche
+      { source: "simbolismo", target: "pascoli" },
+      { source: "figure_retoriche", target: "pascoli" },
+      { source: "figure_retoriche", target: "rimbaud" },
+      { source: "pascoli", target: "la_mia_sera" },
+      { source: "pascoli", target: "marea" },
+      { source: "pascoli", target: "bergson" },
+      { source: "figure_retoriche", target: "la_mia_sera" },
+
+      // Blocco 5: D'Annunzio
+      { source: "estetismo", target: "dannunzio" },
+      { source: "nietzsche", target: "dannunzio" },
+      { source: "figure_decadenti", target: "dannunzio" },
+      { source: "pascoli", target: "dannunzio" }
+    ];
+
+    // =========================================================================
+    // 2. INIZIALIZZAZIONE MOTORE FISICO E CANVAS (LAYOUT PANORAMICO ORDINATO)
+    // =========================================================================
+    const canvas = document.getElementById("graphCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+
+    function resizeCanvas() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // Coordinate target ordinate da sinistra a destra per evitare intrecci
+    // Seguono esattamente l'ordine logico del discorso orale
+    const ANCHORS = {
+      // 1. Sinistra: Positivismo & Verga
+      positivismo:      { x: -640, y: -150 },
+      verga:            { x: -580, y:   40 },
+      malavoglia:       { x: -720, y:  210 },
+      alessi:           { x: -850, y:  340 },
+      ostrica:          { x: -640, y:  370 },
+      ntoni:            { x: -460, y:  240 },
+      marea:            { x: -370, y:  370 },
+
+      // 2. Centro-Sinistra: Decadentismo & Filosofi
+      decadentismo:     { x: -240, y: -120 },
+      nietzsche:        { x: -280, y: -310 },
+      bergson:          { x: -110, y: -330 },
+      figure_decadenti: { x:  -90, y:  -80 },
+      estetismo:        { x: -130, y:  130 },
+
+      // 3. Centro / Centro-Destra: Simbolismo Francese
+      simbolismo:       { x:  170, y: -150 },
+      baudelaire:       { x:  150, y: -340 },
+      verlaine:         { x:  350, y: -330 },
+      rimbaud:          { x:  490, y: -220 },
+
+      // 4. Destra: Strumenti Stilistici & Giovanni Pascoli
+      figure_retoriche: { x:  330, y:   40 },
+      pascoli:          { x:  230, y:  240 },
+      la_mia_sera:      { x:  450, y:  270 },
+
+      // 5. Estrema Destra: Gabriele D'Annunzio
+      dannunzio:        { x:  630, y:   40 }
+    };
+
+    const nodes = NODES_DATA.map(n => {
+      const anchor = ANCHORS[n.id] || { x: 0, y: 0 };
+      return {
+        ...n,
+        anchorX: anchor.x,
+        anchorY: anchor.y,
+        x: anchor.x,
+        y: anchor.y,
+        vx: 0,
+        vy: 0
+      };
+    });
+
+    const nodeMap = new Map(nodes.map(n => [n.id, n]));
+    const links = LINKS_DATA.map(l => ({
+      source: nodeMap.get(l.source),
+      target: nodeMap.get(l.target)
+    })).filter(l => l.source && l.target);
+
+    // Mappa adiacenze per highlight veloce
+    const adjacency = new Map();
+    nodes.forEach(n => adjacency.set(n.id, new Set()));
+    links.forEach(l => {
+      adjacency.get(l.source.id).add(l.target.id);
+      adjacency.get(l.target.id).add(l.source.id);
+    });
+
+    function getFitScale() {
+      // Calcola uno zoom iniziale che mostra comodamente tutta l'ampiezza (-920 .. +720)
+      const worldSpanX = 1720;
+      const worldSpanY = 820;
+      const scaleX = (width * 0.92) / worldSpanX;
+      const scaleY = (height * 0.84) / worldSpanY;
+      return Math.min(1.05, Math.max(0.36, Math.min(scaleX, scaleY)));
+    }
+
+    // Stato camera (pan & zoom)
+    let transform = {
+      x: width / 2 + 60 * getFitScale(),
+      y: height / 2 - 15 * getFitScale(),
+      k: getFitScale()
+    };
+
+    // Stato interazione
+    let hoveredNode = null;
+    let selectedNode = null;
+    let draggedNode = null;
+    let isPanning = false;
+    let panStart = { x: 0, y: 0 };
+    let searchQuery = "";
+    let tourActive = false;
+    let tourIndex = 0;
+
+    // Popola legenda
+    const legendContainer = document.getElementById("legendItems");
+    Object.values(CLUSTERS).forEach(c => {
+      const item = document.createElement("div");
+      item.className = "flex items-center gap-1.5";
+      item.innerHTML = `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.color}"></span><span class="truncate">${c.label}</span>`;
+      legendContainer.appendChild(item);
+    });
+
+    // =========================================================================
+    // 3. SIMULAZIONE FISICA SPAZIATA CON COLLISIONE E ANCORAGGIO ELASTICO
+    // =========================================================================
+    function updatePhysics() {
+      const repulsion = 9500;
+      const springLength = 200;
+      const springStrength = 0.018;
+      const anchorPull = 0.045;
+      const minCollisionDist = 82; // Impedisce sovrapposizioni tra nodi ed etichette
+      const damping = 0.80;
+
+      // Repulsione forte + anti-collisione ampia tra tutti i nodi
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let distSq = dx * dx + dy * dy;
+          if (distSq < 1) {
+            dx = (Math.random() - 0.5) * 2;
+            dy = (Math.random() - 0.5) * 2;
+            distSq = 4;
+          }
+          const dist = Math.sqrt(distSq);
+
+          // Forza di repulsione elettrostatica
+          let force = repulsion / distSq;
+
+          // Forza extra se due nodi entrano nel raggio di sicurezza dell'etichetta
+          if (dist < minCollisionDist) {
+            force += (minCollisionDist - dist) * 0.65;
+          }
+
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+
+          if (a !== draggedNode) { a.vx -= fx; a.vy -= fy; }
+          if (b !== draggedNode) { b.vx += fx; b.vy += fy; }
+        }
+      }
+
+      // Attrazione elastica lungo i collegamenti (molle lunghe)
+      for (const link of links) {
+        const a = link.source;
+        const b = link.target;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const displacement = dist - springLength;
+        const force = displacement * springStrength;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+
+        if (a !== draggedNode) { a.vx += fx; a.vy += fy; }
+        if (b !== draggedNode) { b.vx -= fx; b.vy -= fy; }
+      }
+
+      // Richiamo elastico verso la posizione panoramica ordinata + smorzamento
+      for (const n of nodes) {
+        if (n === draggedNode) continue;
+        n.vx += (n.anchorX - n.x) * anchorPull;
+        n.vy += (n.anchorY - n.y) * anchorPull;
+        n.vx *= damping;
+        n.vy *= damping;
+        n.x += n.vx;
+        n.y += n.vy;
+      }
+    }
+
+    // =========================================================================
+    // 4. RENDERING CANVAS
+    // =========================================================================
+    function render() {
+      updatePhysics();
+
+      ctx.save();
+      ctx.fillStyle = "#161618";
+      ctx.fillRect(0, 0, width, height);
+
+      // Griglia sottile stile Obsidian canvas
+      ctx.translate(transform.x, transform.y);
+      ctx.scale(transform.k, transform.k);
+
+      const focusNode = hoveredNode || selectedNode;
+      const focusNeighbors = focusNode ? adjacency.get(focusNode.id) : null;
+
+      // Disegno dei collegamenti (Edges)
+      for (const link of links) {
+        const isHighlighted =
+          focusNode &&
+          (link.source.id === focusNode.id || link.target.id === focusNode.id);
+
+        ctx.beginPath();
+        ctx.moveTo(link.source.x, link.source.y);
+        ctx.lineTo(link.target.x, link.target.y);
+
+        if (focusNode) {
+          ctx.strokeStyle = isHighlighted
+            ? "rgba(192, 132, 252, 0.78)"
+            : "rgba(255, 255, 255, 0.04)";
+          ctx.lineWidth = isHighlighted ? 2 : 1;
+        } else {
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+          ctx.lineWidth = 1.1;
+        }
+        ctx.stroke();
+      }
+
+      // Disegno dei Nodi e delle Etichette
+      for (const n of nodes) {
+        const clusterColor = CLUSTERS[n.cluster]?.color || "#a1a1aa";
+        const matchesSearch =
+          !searchQuery ||
+          n.title.toLowerCase().includes(searchQuery) ||
+          n.summary.some(s => s.toLowerCase().includes(searchQuery));
+
+        const isFocus = focusNode && n.id === focusNode.id;
+        const isNeighbor = focusNeighbors && focusNeighbors.has(n.id);
+        const isDimmed =
+          (focusNode && !isFocus && !isNeighbor) ||
+          (searchQuery && !matchesSearch);
+
+        ctx.save();
+        ctx.globalAlpha = isDimmed ? 0.18 : 1;
+
+        // Alone luminoso se selezionato / hover / ricerca attiva
+        if (isFocus || (searchQuery && matchesSearch)) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.radius + 7, 0, Math.PI * 2);
+          ctx.fillStyle = clusterColor + "33";
+          ctx.fill();
+        }
+
+        // Cerchio del nodo
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fillStyle = isFocus ? "#ffffff" : clusterColor;
+        ctx.fill();
+
+        if (isFocus) {
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = clusterColor;
+          ctx.stroke();
+        }
+
+        // Etichetta testuale sotto il nodo
+        const fontSize = isFocus ? 13 : 11.5;
+        ctx.font = `${isFocus ? "600" : "500"} ${fontSize}px Inter, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+
+        const labelY = n.y + n.radius + 6;
+        // Ombra leggera per leggibilità
+        ctx.fillStyle = "rgba(22, 22, 24, 0.85)";
+        ctx.fillText(n.title, n.x + 1, labelY + 1);
+
+        ctx.fillStyle = isFocus ? "#ffffff" : isNeighbor ? "#f3f4f6" : "#b4b6bc";
+        ctx.fillText(n.title, n.x, labelY);
+
+        ctx.restore();
+      }
+
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    // =========================================================================
+    // 5. GESTIONE INTERAZIONI (MOUSE, TOUCH, ZOOM, CLICK)
+    // =========================================================================
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - transform.x) / transform.k,
+        y: (sy - transform.y) / transform.k
+      };
+    }
+
+    function getNodeAt(wx, wy) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const dx = wx - n.x;
+        const dy = wy - n.y;
+        const hitRadius = n.radius + 8;
+        if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+          return n;
+        }
+      }
+      return null;
+    }
+
+    let pointerDownPos = { x: 0, y: 0 };
+    let movedDuringDrag = false;
+
+    canvas.addEventListener("pointerdown", e => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      movedDuringDrag = false;
+      const world = screenToWorld(e.clientX, e.clientY);
+      const hit = getNodeAt(world.x, world.y);
+
+      if (hit) {
+        draggedNode = hit;
+        canvas.setPointerCapture(e.pointerId);
+      } else {
+        isPanning = true;
+        panStart = { x: e.clientX - transform.x, y: e.clientY - transform.y };
+        canvas.setPointerCapture(e.pointerId);
+      }
+    });
+
+    canvas.addEventListener("pointermove", e => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) > 4) movedDuringDrag = true;
+
+      const world = screenToWorld(e.clientX, e.clientY);
+
+      if (draggedNode) {
+        draggedNode.x = world.x;
+        draggedNode.y = world.y;
+        draggedNode.vx = 0;
+        draggedNode.vy = 0;
+      } else if (isPanning) {
+        transform.x = e.clientX - panStart.x;
+        transform.y = e.clientY - panStart.y;
+      } else {
+        const hit = getNodeAt(world.x, world.y);
+        hoveredNode = hit;
+        canvas.style.cursor = hit ? "pointer" : "grab";
+      }
+    });
+
+    canvas.addEventListener("pointerup", e => {
+      if (!movedDuringDrag) {
+        const world = screenToWorld(e.clientX, e.clientY);
+        const hit = getNodeAt(world.x, world.y);
+        if (hit) {
+          selectNode(hit, false);
+        } else if (!tourActive) {
+          closePanel();
+        }
+      }
+      draggedNode = null;
+      isPanning = false;
+    });
+
+    // Zoom con rotella del mouse
+    canvas.addEventListener(
+      "wheel",
+      e => {
+        e.preventDefault();
+        const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+        const newK = Math.min(2.4, Math.max(0.35, transform.k * zoomFactor));
+        const world = screenToWorld(e.clientX, e.clientY);
+
+        transform.k = newK;
+        transform.x = e.clientX - world.x * transform.k;
+        transform.y = e.clientY - world.y * transform.k;
+      },
+      { passive: false }
+    );
+
+    // =========================================================================
+    // 6. PANNELLO LATERALE E MODALITÀ "PERCORSO ESAME ORALE"
+    // =========================================================================
+    const detailPanel = document.getElementById("detailPanel");
+    const panelTitle = document.getElementById("panelTitle");
+    const panelClusterBadge = document.getElementById("panelClusterBadge");
+    const panelSummary = document.getElementById("panelSummary");
+    const panelBridge = document.getElementById("panelBridge");
+    const panelConnections = document.getElementById("panelConnections");
+
+    function selectNode(node, centerOnNode = true) {
+      selectedNode = node;
+      const cluster = CLUSTERS[node.cluster];
+
+      panelTitle.textContent = node.title;
+      panelClusterBadge.textContent = cluster.label;
+      panelClusterBadge.style.backgroundColor = cluster.color + "26";
+      panelClusterBadge.style.color = cluster.color;
+
+      panelSummary.innerHTML = node.summary.map(line => `<p>${line}</p>`).join("");
+      panelBridge.textContent = `«${node.bridge}»`;
+
+      // Bottoni nodi collegati
+      panelConnections.innerHTML = "";
+      const neighborIds = Array.from(adjacency.get(node.id) || []);
+      neighborIds.forEach(nid => {
+        const targetNode = nodeMap.get(nid);
+        if (!targetNode) return;
+        const targetColor = CLUSTERS[targetNode.cluster].color;
+        const btn = document.createElement("button");
+        btn.className =
+          "text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-gray-200 flex items-center gap-1.5 transition cursor-pointer";
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${targetColor}"></span><span>${targetNode.title}</span>`;
+        btn.onclick = () => {
+          if (tourActive) {
+            const idx = nodes.findIndex(x => x.id === targetNode.id);
+            if (idx !== -1) {
+              tourIndex = idx;
+              updateTourUI();
+            }
+          }
+          selectNode(targetNode, true);
+        };
+        panelConnections.appendChild(btn);
+      });
+
+      detailPanel.classList.remove("translate-x-[110%]");
+
+      if (centerOnNode) {
+        const offsetX = width >= 640 ? -145 : 0;
+        const targetK = Math.max(transform.k, width < 640 ? 0.72 : 0.88);
+        transform.k = targetK;
+        transform.x = width / 2 + offsetX - node.x * transform.k;
+        transform.y = height / 2 - node.y * transform.k;
+      }
+    }
+
+    function closePanel() {
+      selectedNode = null;
+      detailPanel.classList.add("translate-x-[110%]");
+    }
+
+    document.getElementById("closePanelBtn").addEventListener("click", closePanel);
+
+    // Ricerca istantanea
+    const searchInput = document.getElementById("searchInput");
+    const clearSearch = document.getElementById("clearSearch");
+
+    searchInput.addEventListener("input", e => {
+      searchQuery = e.target.value.trim().toLowerCase();
+      clearSearch.classList.toggle("hidden", !searchQuery);
+    });
+
+    clearSearch.addEventListener("click", () => {
+      searchInput.value = "";
+      searchQuery = "";
+      clearSearch.classList.add("hidden");
+    });
+
+    // Centra vista panoramica e ripristina posizioni ordinate
+    document.getElementById("resetViewBtn").addEventListener("click", () => {
+      nodes.forEach(n => {
+        n.x = n.anchorX;
+        n.y = n.anchorY;
+        n.vx = 0;
+        n.vy = 0;
+      });
+      const fitK = getFitScale();
+      transform.k = fitK;
+      transform.x = width / 2 + 60 * fitK;
+      transform.y = height / 2 - 15 * fitK;
+    });
+
+    // Percorso Guidato Esame Orale (1 -> 20)
+    const tourToggleBtn = document.getElementById("tourToggleBtn");
+    const tourBar = document.getElementById("tourBar");
+    const tourStepBadge = document.getElementById("tourStepBadge");
+    const tourBridgeText = document.getElementById("tourBridgeText");
+    const tourNodeTitle = document.getElementById("tourNodeTitle");
+
+    function updateTourUI() {
+      const current = nodes[tourIndex];
+      tourStepBadge.textContent = `Tappa ${tourIndex + 1} / ${nodes.length}`;
+      tourNodeTitle.textContent = current.title;
+      tourBridgeText.textContent = current.bridge;
+      selectNode(current, true);
+    }
+
+    tourToggleBtn.addEventListener("click", () => {
+      tourActive = !tourActive;
+      tourBar.classList.toggle("hidden", !tourActive);
+      if (tourActive) {
+        tourIndex = 0;
+        updateTourUI();
+      }
+    });
+
+    document.getElementById("closeTourBtn").addEventListener("click", () => {
+      tourActive = false;
+      tourBar.classList.add("hidden");
+    });
+
+    document.getElementById("prevStepBtn").addEventListener("click", () => {
+      tourIndex = (tourIndex - 1 + nodes.length) % nodes.length;
+      updateTourUI();
+    });
+
+    document.getElementById("nextStepBtn").addEventListener("click", () => {
+      tourIndex = (tourIndex + 1) % nodes.length;
+      updateTourUI();
+    });
+
+    // Download diretto del file index.html
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "index.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    // Avvio loop grafico
+    window.onload = () => {
+      render();
+    };
+  </script>
+</body>
+</html>
